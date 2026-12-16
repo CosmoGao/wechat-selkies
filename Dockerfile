@@ -1,3 +1,11 @@
+# Build built-in Feishu OAuth 2.0 auth gateway (zero external Go dependencies)
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS auth-gateway-builder
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src/auth-gateway
+COPY auth-gateway/ ./
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/wechat-auth-gateway .
+
 # WeChat for Linux using Selkies baseimage
 FROM ghcr.io/selkies-project/selkies/base:main-ubuntu26.04
 
@@ -72,13 +80,17 @@ ENV HOME=/config \
     SELKIES_PORT="" \
     SELKIES_ENABLE_HTTPS=false \
     SELKIES_HTTPS_PORT="" \
+    FEISHU_AUTH_ENABLED=false \
     QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
     SELKIES_UI_ICON=/usr/share/icons/hicolor/512x512/apps/wechat.png
 
 RUN mkdir -p /etc/xdg/openbox /config && chown ubuntu:ubuntu /config && \
     usermod -d /config ubuntu && rm -rf /var/lib/apt/lists/*
+COPY --from=auth-gateway-builder /out/wechat-auth-gateway /usr/local/bin/wechat-auth-gateway
 COPY root/ /
 COPY root/defaults/autostart /etc/xdg/openbox/autostart
+RUN chmod 755 /usr/local/bin/wechat-auth-gateway /wechat-container-start /etc/service/selkies /etc/service/selkies/run /etc/service/auth-gateway /etc/service/auth-gateway/run && \
+    chown -R ubuntu:ubuntu /etc/service
 VOLUME /config
 WORKDIR /config
 EXPOSE 3000 3001

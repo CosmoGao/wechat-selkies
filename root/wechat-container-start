@@ -10,10 +10,28 @@ for flag in HARDEN_DESKTOP HARDEN_OPENBOX HARDEN_KEYBINDS DISABLE_OPEN_TOOLS DIS
     esac
 done
 
+feishu_auth_setting="${FEISHU_AUTH_ENABLED:-false}"
+feishu_auth_setting="${feishu_auth_setting#"${feishu_auth_setting%%[![:space:]]*}"}"
+feishu_auth_setting="${feishu_auth_setting%"${feishu_auth_setting##*[![:space:]]}"}"
+feishu_auth_enabled=false
+case "${feishu_auth_setting,,}" in
+    true|1) feishu_auth_enabled=true ;;
+esac
+
 # Let Selkies resolve its own password settings. Compose can pass an empty PASSWORD.
 [[ -n ${PASSWORD:-} ]] || unset PASSWORD
 [[ -n ${SELKIES_BASIC_AUTH_PASSWORD:-} ]] || unset SELKIES_BASIC_AUTH_PASSWORD
-if [[ -z ${SELKIES_BASIC_AUTH_PASSWORD:-${PASSWORD:-}} && -z ${SELKIES_BASIC_AUTH_PASSWORD_FILE:-} ]]; then
+if [[ $feishu_auth_enabled == true ]]; then
+    # In Feishu OAuth mode, PASSWORD is optional unless FEISHU_ALLOW_PASSWORD_FALLBACK=true
+    # (enforced by wechat-auth-gateway --check-config). Still resolve FILE__PASSWORD before
+    # dropping privileges if supplied for Pelorus Basic Auth or emergency fallback.
+    if [[ -z ${SELKIES_BASIC_AUTH_PASSWORD:-${PASSWORD:-}} && -z ${SELKIES_BASIC_AUTH_PASSWORD_FILE:-} && -n ${FILE__PASSWORD:-} ]]; then
+        [[ -f $FILE__PASSWORD && -r $FILE__PASSWORD ]] || fail "Cannot read FILE__PASSWORD."
+        SELKIES_BASIC_AUTH_PASSWORD=$(<"$FILE__PASSWORD")
+        [[ -n $SELKIES_BASIC_AUTH_PASSWORD ]] || fail "FILE__PASSWORD is empty."
+        export SELKIES_BASIC_AUTH_PASSWORD
+    fi
+elif [[ -z ${SELKIES_BASIC_AUTH_PASSWORD:-${PASSWORD:-}} && -z ${SELKIES_BASIC_AUTH_PASSWORD_FILE:-} ]]; then
     # LinuxServer read FILE__ secrets before dropping privileges.
     [[ -n ${FILE__PASSWORD:-} ]] || fail "Set PASSWORD for web access."
     [[ -f $FILE__PASSWORD && -r $FILE__PASSWORD ]] || fail "Cannot read FILE__PASSWORD."
@@ -132,4 +150,22 @@ if [[ -f $rc && ! -L $rc && -w $rc ]] && grep -zEq "$wechat_default" "$rc"; then
 fi
 /scripts/refresh-menu.sh
 MIGRATE
+
+if [[ $feishu_auth_enabled == true ]]; then
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-ubuntu}"
+    export AUTH_GATEWAY_INTERNAL_PORT="${AUTH_GATEWAY_INTERNAL_PORT:-18080}"
+    export AUTH_GATEWAY_INTERNAL_USER="${AUTH_GATEWAY_INTERNAL_USER:-${CUSTOM_USER:-abc}}"
+    export AUTH_GATEWAY_INTERNAL_PASSWORD_FILE="${XDG_RUNTIME_DIR}/selkies-internal-password"
+    "${session[@]}" /bin/bash -eu <<'INTERNAL_AUTH'
+mkdir -p "${XDG_RUNTIME_DIR}"
+chmod 700 "${XDG_RUNTIME_DIR}" 2>/dev/null || true
+umask 077
+pw=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+[[ ${#pw} -eq 64 ]] || { echo "wechat-selkies: failed to generate internal auth secret." >&2; exit 1; }
+printf '%s\n' "$pw" > "${AUTH_GATEWAY_INTERNAL_PASSWORD_FILE}"
+chmod 600 "${AUTH_GATEWAY_INTERNAL_PASSWORD_FILE}"
+INTERNAL_AUTH
+    "${session[@]}" /usr/local/bin/wechat-auth-gateway --check-config
+fi
+
 exec "${session[@]}" /etc/container-entrypoint.sh "$@"

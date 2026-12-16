@@ -1,0 +1,38 @@
+#!/bin/bash
+# Selkies s6 service launcher: loopback-only + random internal Basic Auth when
+# FEISHU_AUTH_ENABLED is active; upstream direct mode otherwise.
+set -e
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-ubuntu}"
+until [ -f "${XDG_RUNTIME_DIR}/container-env" ]; do sleep 0.5; done
+# shellcheck disable=SC1091  # written by container-entrypoint.sh at startup
+. "${XDG_RUNTIME_DIR}/container-env"
+
+feishu_auth_setting="${FEISHU_AUTH_ENABLED:-false}"
+feishu_auth_setting="${feishu_auth_setting#"${feishu_auth_setting%%[![:space:]]*}"}"
+feishu_auth_setting="${feishu_auth_setting%"${feishu_auth_setting##*[![:space:]]}"}"
+
+case "${feishu_auth_setting,,}" in
+    true|1)
+        internal_port="${AUTH_GATEWAY_INTERNAL_PORT:-18080}"
+        internal_pw_file="${AUTH_GATEWAY_INTERNAL_PASSWORD_FILE:-${XDG_RUNTIME_DIR}/selkies-internal-password}"
+        internal_user="${AUTH_GATEWAY_INTERNAL_USER:-${CUSTOM_USER:-abc}}"
+        if [[ ! -r "${internal_pw_file}" || ! -s "${internal_pw_file}" ]]; then
+            echo "wechat-selkies: internal auth password file is missing or unreadable." >&2
+            exit 78
+        fi
+        exec /etc/selkies-entrypoint.sh \
+            --public=false \
+            --addr=127.0.0.1 \
+            --port="${internal_port}" \
+            --enable-https=false \
+            --https-port=0 \
+            --enable-basic-auth=true \
+            --basic-auth-user="${internal_user}" \
+            --basic-auth-password="" \
+            --basic-auth-viewonly-password="" \
+            --basic-auth-password-file="${internal_pw_file}"
+        ;;
+    *)
+        exec /etc/selkies-entrypoint.sh
+        ;;
+esac

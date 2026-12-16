@@ -1,0 +1,25 @@
+#!/bin/bash
+# Built-in Feishu OAuth 2.0 auth gateway s6 service.
+# Automatically takes itself down when FEISHU_AUTH_ENABLED is not enabled.
+set -e
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-ubuntu}"
+until [ -f "${XDG_RUNTIME_DIR}/container-env" ]; do sleep 0.5; done
+# shellcheck disable=SC1091  # written by container-entrypoint.sh at startup
+. "${XDG_RUNTIME_DIR}/container-env"
+
+feishu_auth_setting="${FEISHU_AUTH_ENABLED:-false}"
+feishu_auth_setting="${feishu_auth_setting#"${feishu_auth_setting%%[![:space:]]*}"}"
+feishu_auth_setting="${feishu_auth_setting%"${feishu_auth_setting##*[![:space:]]}"}"
+
+case "${feishu_auth_setting,,}" in
+    true|1)
+        exec /usr/local/bin/wechat-auth-gateway
+        ;;
+    *)
+        if command -v s6-svc >/dev/null 2>&1; then
+            s6-svc -d /etc/service/auth-gateway 2>/dev/null || true
+            sleep 1
+        fi
+        exit 0
+        ;;
+esac
