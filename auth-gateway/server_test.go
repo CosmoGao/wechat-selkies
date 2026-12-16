@@ -664,6 +664,87 @@ func TestEmergencyPasswordFallbackDefaultDisabledAndRateLimited(t *testing.T) {
 			t.Fatalf("password leaked into logs: %s", logs)
 		}
 	})
+
+	// Part 3: Rotating spoofed X-Forwarded-For headers must NOT bypass rate limiting.
+	t.Run("spoofed X-Forwarded-For cannot bypass rate limiting", func(t *testing.T) {
+		t.Parallel()
+		nowTime := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+		nowFn := func() time.Time { return nowTime }
+
+		cfg := &Config{
+			FeishuAppID:           "cli_pw",
+			FeishuAppSecret:       "pw_app_secret",
+			AllowedOpenIDs:        map[string]struct{}{"ou_1": {}},
+			FeishuOAuthBaseURL:    "https://accounts.feishu.cn",
+			FeishuAPIBaseURL:      "https://open.feishu.cn",
+			FeishuTokenURL:        "https://open.feishu.cn/open-apis/authen/v2/oauth/token",
+			AllowPasswordFallback: true,
+			Username:              "admin",
+			UserPassword:          "SUPER_SECRET_EMERGENCY_PW",
+			SessionSecret:         []byte("session_secret_0123456789abcdef0"),
+			SessionTTL:            time.Hour,
+			UpstreamURL:           upstreamSrv.URL,
+			UITitle:               "WeChat-Selkies",
+		}
+		gw, err := NewServer(cfg, &ServerOptions{
+			Logger:      log.New(io.Discard, "", 0),
+			Now:         nowFn,
+			RateLimiter: NewPasswordRateLimiter(3, time.Minute, nowFn),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cases := []struct {
+			name       string
+			remoteHost string
+			xffHeaders []string
+		}{
+			{
+				name:       "rotating single spoofed IP",
+				remoteHost: "198.51.100.30",
+				xffHeaders: []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"},
+			},
+			{
+				name:       "rotating spoofed leftmost IP in proxy chain",
+				remoteHost: "198.51.100.31",
+				xffHeaders: []string{
+					"10.1.0.1, 203.0.113.9",
+					"10.1.0.2, 203.0.113.9",
+					"10.1.0.3, 203.0.113.9",
+					"10.1.0.4, 203.0.113.9",
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				for i, xff := range tc.xffHeaders {
+					req := httptest.NewRequest(http.MethodPost, "http://localhost:3000/auth/password", strings.NewReader("username=admin&password=WRONG_PASSWORD"))
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+					req.Header.Set("Origin", "http://localhost:3000")
+					req.Header.Set("X-Forwarded-For", xff)
+					req.RemoteAddr = tc.remoteHost + ":" + strconv.Itoa(4000+i)
+					rec := httptest.NewRecorder()
+					gw.ServeHTTP(rec, req)
+
+					if i < 3 {
+						if rec.Code != http.StatusUnauthorized {
+							t.Fatalf("attempt %d (XFF=%q): expected 401, got %d", i+1, xff, rec.Code)
+						}
+					} else {
+						if rec.Code != http.StatusTooManyRequests {
+							t.Fatalf("attempt %d (XFF=%q): expected 429 despite spoofed X-Forwarded-For, got %d", i+1, xff, rec.Code)
+						}
+						if rec.Header().Get("Retry-After") == "" {
+							t.Fatalf("attempt %d (XFF=%q): expected Retry-After header on 429", i+1, xff)
+						}
+					}
+				}
+			})
+		}
+	})
 }
 
 func TestPelorusAuthAndScopeIsolation(t *testing.T) {

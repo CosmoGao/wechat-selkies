@@ -435,21 +435,19 @@ func isSafeHostHeader(host string) bool {
 	return true
 }
 
+// extractClientIP returns the TCP peer IP from r.RemoteAddr for fail-closed rate limiting.
+// Client-controlled forwarding headers (such as X-Forwarded-For) are intentionally ignored
+// because no trusted proxy list is configured and trusting them would allow header spoofing
+// to bypass brute-force throttling or evict tracked IP buckets.
 func extractClientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		first := strings.TrimSpace(strings.Split(xff, ",")[0])
-		if ip := net.ParseIP(first); ip != nil {
-			return ip.String()
-		}
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
+	remoteAddr := strings.TrimSpace(r.RemoteAddr)
+	if host, _, err := net.SplitHostPort(remoteAddr); err == nil && host != "" {
 		if ip := net.ParseIP(host); ip != nil {
 			return ip.String()
 		}
 		return host
 	}
-	if ip := net.ParseIP(strings.TrimSpace(r.RemoteAddr)); ip != nil {
+	if ip := net.ParseIP(remoteAddr); ip != nil {
 		return ip.String()
 	}
 	return "unknown"
