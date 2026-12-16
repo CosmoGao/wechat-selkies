@@ -6,12 +6,12 @@
 
 | 修改内容 | 从哪里开始 |
 | --- | --- |
-| 镜像与依赖 | `Dockerfile` 按架构安装微信，QQ 和 PCManFM 可在构建时关闭。`root/` 中的内容会复制到镜像根目录，只放容器运行所需文件。 |
+| 镜像与依赖 | `Dockerfile` 按架构安装微信并默认内置 PCManFM 文件管理器，收敛为单一标准镜像。`root/` 中的内容会复制到镜像根目录，只放容器运行所需文件。 |
 | 容器启动 | `root/wechat-container-start` 处理身份、卷权限和旧配置，生成初始菜单，再启动 Selkies。入口放在 `/scripts` 之外，兼容已有的脚本挂载。 |
 | 桌面自启动 | 窗口管理器通过 `root/defaults/autostart` 调用 `root/scripts/start.sh`。应用和定时任务在后台运行。`root/scripts/window_switcher.py` 已停用，保留文件。 |
 | 微信自动登录 | `root/scripts/wechat/wechat-start.sh` 将本次启动的微信 PID 传给 `root/scripts/wechat/wechat-auto-login.py`。修改 AT-SPI 点击逻辑时，保留对目标进程和登录窗口的校验。 |
 | 右键菜单 | 编辑 Openbox 格式的 `root/defaults/menu.xml`。`root/scripts/refresh-menu.sh` 合并桌面的 `.desktop` 快捷方式，仅在内容变化时写入 `/config/.config/openbox/menu.xml`。 |
-| 发布 | `.github/workflows/docker.yml` 从 `master` 构建 `edge` 和 `edge-minimal`。稳定版的完整和精简镜像都通过 AMD64 卷迁移测试后，才更新 `latest` 和 `minimal`。 |
+| 发布 | 本仓库发布「WeChat + 内置 PCManFM」单一标准镜像，不再区分双变体；发布前需通过 AMD64 卷迁移测试。 |
 
 ## 配置与迁移
 

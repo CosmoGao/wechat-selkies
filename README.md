@@ -12,11 +12,11 @@
 
 中文 | [English](README_en.md)
 
-基于 Docker 的微信/QQ Linux 客户端，使用 Selkies WebRTC 技术提供浏览器访问支持。现已支持 AI Agent 通过 API 操作微信，并提供可安装的 [Agent Skill](#ai-agent-通过-api-操作微信)。
+基于 Docker 的微信 Linux 客户端（单一标准镜像，内置 PCManFM 文件管理器），使用 Selkies WebRTC 技术提供浏览器访问支持。现已支持 AI Agent 通过 API 操作微信，并提供可安装的 [Agent Skill](#ai-agent-通过-api-操作微信)。
 
 ## 项目简介
 
-本项目将官方微信/QQ Linux 客户端封装在 Docker 容器中，通过 Selkies 技术实现在浏览器中直接使用微信/QQ，无需在本地安装微信/QQ 客户端。适用于服务器部署、远程办公等场景。
+本项目将官方微信 Linux 客户端与 PCManFM 文件管理器封装在单一标准 Docker 镜像中，通过 Selkies 技术实现在浏览器中直接使用微信，无需在本地安装微信客户端。适用于服务器部署、远程办公等场景。
 
 ## 升级注意事项
 
@@ -33,13 +33,12 @@
 - 📁 **文件传输**：在浏览器侧栏的“文件”面板上传和下载文件，默认目录为容器内的 `/config/Desktop`。
 - 🖥️ **AMD64和ARM64架构支持**：兼容主流CPU架构
 - 🔧 **硬件加速**：可选的 GPU 硬件加速支持
-- 🤖 **自动启动**：可配置自动启动微信和QQ客户端（可选）
+- 🤖 **自动启动**：可配置自动启动微信客户端（可选）
 - 📋 **桌面快捷方式集成**：自动将 `~/Desktop/` 下的 `.desktop` 快捷方式添加到右键菜单，也可选择 **Reload Menu** 手动刷新
 - 📂 **文件管理器**：内置 PCManFM 轻量文件管理器，右键菜单即可启动，方便管理容器内文件
 
 ## 截图展示
 ![微信截图](./docs/images/wechat-selkies-1.jpg)
-![QQ截图](./docs/images/wechat-selkies-2.jpg)
 
 ## 快速开始
 
@@ -64,12 +63,6 @@ Docker Hub镜像：
 ```bash
 docker run -it --env-file .env -p 3001:3001 -v ./config:/config nickrunning/wechat-selkies:latest
 ```
-
-> **精简版镜像**：如果只需要微信（不含 QQ 和文件管理器），可使用 `minimal` 标签，镜像体积更小：
-> ```bash
-> docker run -it --env-file .env -p 3001:3001 -v ./config:/config ghcr.io/nickrunning/wechat-selkies:minimal
-> ```
-> 精简版也支持版本号标签，如 `:1.2.3-minimal`、`:1.2-minimal`，方便锁定特定版本。
 
 2. **访问微信**
    
@@ -136,13 +129,6 @@ docker run -it --env-file .env -p 3001:3001 -v ./config:/config nickrunning/wech
 
    在浏览器中访问：`https://localhost:3001` 或 `https://<服务器IP>:3001`
 
-> **构建精简版**：源码部署时可通过 build-arg 构建仅含微信的精简镜像：
-> ```bash
-> docker build --build-arg INSTALL_QQ=false --build-arg INSTALL_PCMANFM=false -t wechat-selkies:minimal .
-> ```
-
-从源码构建时，可在 `.env` 中设置 `INSTALL_QQ=false` 跳过 QQ 安装。
-
 ### 从旧版升级或回滚
 
 `latest` 跟随稳定版发布，`edge` 跟随 `master` 构建。
@@ -206,7 +192,6 @@ curl -kfsS -u abc https://localhost:3001/api/pelorus/desktop
 | `CUSTOM_USER` | `abc` | Web UI 用户名 |
 | `PASSWORD` | - | 桌面和 API 的访问密码 |
 | `AUTO_START_WECHAT` | `true` | 是否自动启动微信客户端 |
-| `AUTO_START_QQ` | `false` | 是否自动启动 QQ 客户端 |
 | `ENABLE_WECHAT_NIGHTLY_RESTART` | `false` | 是否启用凌晨定时停止与自动重启微信 |
 | `WECHAT_NIGHTLY_STOP_TIME` | `23:30` | 每日自动关闭微信的时刻（HH:MM 格式） |
 | `WECHAT_NIGHTLY_START_TIME` | `01:30` | 每日自动重新启动微信的时刻（HH:MM 格式） |
@@ -252,9 +237,9 @@ wechat-selkies/
 
 ## 故障排除
 
-### 更新微信/QQ版本
+### 更新微信版本
 
-当微信或QQ提示"版本过期"时，可拉取所用发布分支的新版镜像并重建容器即可，聊天记录和配置不受影响：
+当微信提示"版本过期"时，可拉取所用发布分支的新版镜像并重建容器即可，聊天记录和配置不受影响：
 
 ```bash
 # 使用预构建镜像
@@ -264,20 +249,20 @@ docker compose pull && docker compose up -d
 git pull && docker compose up -d --build
 ```
 
-> **注意：** 微信使用官方更新地址。QQ 自动检测优先尝试官方最新版，再尝试上次成功的地址和备用版本。内置备用包可通过 SHA256 校验后使用镜像副本。QQ 检测失败时，保留已记录的两个架构的 QQ 包，并继续处理微信更新。CI 构建使用 `versions/upstream.env` 中的地址和 SHA256 校验安装包。
+> **注意：** 微信使用官方更新地址，检测失败时按上次记录的地址和默认官方地址回退。CI 构建使用 `versions/upstream.env` 中的地址和 SHA256 校验安装包。
 
 对于仓库维护者，当前自动化流程如下：
 
-1. `Detect Upstream Package Updates` 每 6 小时检查一次微信和 QQ 官方安装包，也支持手动触发
+1. `Detect Upstream Package Updates` 每 6 小时检查一次微信官方安装包，也支持手动触发
 2. 如果检测到实际下载地址、版本号或安装包哈希变化，工作流会更新 `versions/upstream.env`
 3. 自动检测将变更提交到 `master` 后，通过 `workflow_dispatch` 显式触发 `Build and Publish Docker Image`（`GITHUB_TOKEN` 的提交不会触发其他 push 工作流）
 4. 镜像构建传入安装包 SHA256，确保版本变化时刷新下载缓存，并在安装前校验文件；镜像发布串行执行，减少并发推送触发限流
 
 版本状态文件位于 `versions/upstream.env`，当前记录了：
 
-- 微信和 QQ amd64/arm64 实际下载成功的地址
-- 微信和 QQ amd64/arm64 解析出的版本号
-- 微信和 QQ amd64/arm64 安装包 SHA256
+- 微信 amd64/arm64 实际下载成功的地址
+- 微信 amd64/arm64 解析出的版本号
+- 微信 amd64/arm64 安装包 SHA256
 - 最近一次发生变更的检测时间
 
 ### 常见问题

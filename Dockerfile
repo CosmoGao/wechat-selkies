@@ -8,24 +8,21 @@ WORKDIR /tmp
 # Metadata labels
 LABEL org.opencontainers.image.title="WeChat Selkies"
 LABEL org.opencontainers.image.description="WeChat Linux client in a browser via Selkies WebRTC, with Pelorus API access for AI agents"
-LABEL org.opencontainers.image.authors="nickrunning"
-LABEL org.opencontainers.image.source="https://github.com/nickrunning/wechat-selkies"
-LABEL org.opencontainers.image.documentation="https://github.com/nickrunning/wechat-selkies#readme"
-LABEL org.opencontainers.image.vendor="WeChat Selkies Project"
+LABEL org.opencontainers.image.authors="CosmoGao (forked from nickrunning/wechat-selkies)"
+LABEL org.opencontainers.image.source="https://github.com/CosmoGao/wechat-selkies"
+LABEL org.opencontainers.image.documentation="https://github.com/CosmoGao/wechat-selkies#readme"
+LABEL org.opencontainers.image.vendor="CosmoGao"
 LABEL org.opencontainers.image.licenses="MIT"
 
 # Build arguments for multi-arch support
 ARG TARGETPLATFORM
 ARG BUILDPLATFORM
-ARG INSTALL_QQ=true
-ARG INSTALL_PCMANFM=true
 RUN echo "🏗️ Building WeChat-Selkies on $BUILDPLATFORM, targeting $TARGETPLATFORM"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-noto-cjk python3-gi gir1.2-atspi-2.0 at-spi2-core inotify-tools xterm locales \
-        libatk1.0-0t64 libatk-bridge2.0-0t64 && \
-    localedef -i zh_CN -f UTF-8 zh_CN.UTF-8 && \
-    if [ "$INSTALL_PCMANFM" = "true" ]; then apt-get install -y --no-install-recommends pcmanfm; fi
+        libatk1.0-0t64 libatk-bridge2.0-0t64 pcmanfm && \
+    localedef -i zh_CN -f UTF-8 zh_CN.UTF-8
 
 # Install WeChat based on target architecture
 # Its renderer wrapper disables the sandbox that needs extra container privileges.
@@ -56,45 +53,11 @@ RUN case "$TARGETPLATFORM" in \
     rm -f wechat.deb && \
     echo "✅ WeChat installation completed for $WECHAT_ARCH"
 
-# Install QQ based on target architecture (optional)
-ARG INSTALL_QQ
-ARG QQ_AMD64_URL="https://qqdl.gtimg.cn/qqfile/QQNT/9.9.33/release/c97651b2/QQ_3.2.32_260730_amd64_01.deb"
-ARG QQ_ARM64_URL="https://qqdl.gtimg.cn/qqfile/QQNT/9.9.33/release/c97651b2/QQ_3.2.32_260730_arm64_01.deb"
-ARG QQ_AMD64_SHA256=81ae2b8542ef5311fc72ecf53c9a523923c834569c7b0da52e0bf4360b9cb5f9
-ARG QQ_ARM64_SHA256=ecc02e27b0ae55aba721f0671d44a919c26643456674a1857a2d0cde806e0d7e
-RUN if [ "$INSTALL_QQ" = "true" ]; then \
-        case "$TARGETPLATFORM" in \
-        "linux/amd64") \
-            QQ_URL="$QQ_AMD64_URL"; \
-            QQ_SHA256="$QQ_AMD64_SHA256"; \
-            QQ_ARCH="x86_64" ;; \
-        "linux/arm64") \
-            QQ_URL="$QQ_ARM64_URL"; \
-            QQ_SHA256="$QQ_ARM64_SHA256"; \
-            QQ_ARCH="arm64" ;; \
-        *) \
-            echo "❌ Unsupported platform: $TARGETPLATFORM" >&2; \
-            exit 1 ;; \
-        esac && \
-        echo "📦 Downloading QQ for $QQ_ARCH architecture..." && \
-        (curl -fsSL --connect-timeout 30 --max-time 600 --retry 3 -o qq.deb "$QQ_URL" || \
-         { test -n "$QQ_SHA256" && curl -fsSL --retry 3 -o qq.deb \
-           "https://github.com/Rodert/qq-versions/releases/download/qq-packages-20260730-8b1562d3/${QQ_URL##*/}"; }) && \
-        if [ -n "$QQ_SHA256" ]; then echo "$QQ_SHA256  qq.deb" | sha256sum -c -; fi && \
-        echo "🔧 Installing QQ..." && \
-        (dpkg -i qq.deb || (apt-get update && apt-get install -f -y && dpkg -i qq.deb)) && \
-        rm -f qq.deb && \
-        echo "✅ QQ installation completed for $QQ_ARCH"; \
-    else \
-        echo "⏭️ Skipping QQ installation (INSTALL_QQ=$INSTALL_QQ)"; \
-    fi
-
 # set app name
 ENV TITLE="WeChat-Selkies"
 ENV TZ="Asia/Shanghai"
 ENV LANG="zh_CN.UTF-8" LANGUAGE="zh_CN:zh" LC_ALL="zh_CN.UTF-8"
 ENV AUTO_START_WECHAT="true"
-ENV AUTO_START_QQ="false"
 ENV ENABLE_WECHAT_NIGHTLY_RESTART="false"
 ENV WECHAT_NIGHTLY_STOP_TIME="23:30"
 ENV WECHAT_NIGHTLY_START_TIME="01:30"

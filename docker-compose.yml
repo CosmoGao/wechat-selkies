@@ -3,9 +3,6 @@ services:
   wechat-selkies:
     build:
       context: .
-      args:
-        INSTALL_QQ: ${INSTALL_QQ:-true}
-        INSTALL_PCMANFM: ${INSTALL_PCMANFM:-true}
     image: wechat-selkies:latest
     container_name: wechat-selkies
     hostname: ${WECHAT_HOSTNAME:-}
@@ -49,7 +46,6 @@ services:
       - TZ=${TZ:-Asia/Shanghai}
       - LC_ALL=${LC_ALL:-zh_CN.UTF-8}
       - AUTO_START_WECHAT=${AUTO_START_WECHAT:-true}
-      - AUTO_START_QQ=${AUTO_START_QQ:-false}
       - ENABLE_WECHAT_NIGHTLY_RESTART=${ENABLE_WECHAT_NIGHTLY_RESTART:-false}
       - WECHAT_NIGHTLY_STOP_TIME=${WECHAT_NIGHTLY_STOP_TIME:-23:30}
       - WECHAT_NIGHTLY_START_TIME=${WECHAT_NIGHTLY_START_TIME:-01:30}

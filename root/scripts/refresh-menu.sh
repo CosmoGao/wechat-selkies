@@ -9,7 +9,6 @@ trap 'rm -f "$MENU_TMP"' EXIT
 
 mkdir -p /config/.config/openbox
 cp "$MENU_DEFAULT" "$MENU_TMP"
-if [[ ! -x /usr/bin/qq ]]; then sed -i '\|<command>/scripts/qq/qq-start.sh</command>|d' "$MENU_TMP"; fi
 if ! command -v pcmanfm >/dev/null; then sed -i '\|<command>pcmanfm</command>|d' "$MENU_TMP"; fi
 if [[ ${SELKIES_WM:-false} == true ]]; then
     sed -i '/<\/menu>/i\<item label="Reload Menu"><action name="Reconfigure"/></item>' "$MENU_TMP"

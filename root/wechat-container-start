@@ -112,15 +112,14 @@ fi
 rc="$HOME/.config/openbox/rc.xml"
 wildcard='<application class="*"><maximized>yes</maximized></application>'
 wechat_default='<application class="wechat">[[:space:]]*<maximized>no</maximized>'
-qq_default='<application class="QQ">[[:space:]]*<maximized>no</maximized>'
 if [[ -f $rc && ! -L $rc && -w $rc ]] && grep -zEq "$wechat_default" "$rc"; then
     if grep -Fq "$wildcard" "$rc" && ! grep -Fq '<!-- Pelorus fixed-size windows -->' "$rc"; then
-        sed -i '/<application class="[*]"><maximized>yes<\/maximized><\/application>/i\  <!-- Pelorus fixed-size windows -->\n  <application class="wechat"><maximized>no</maximized></application>\n  <application class="QQ"><maximized>no</maximized></application>\n  <application class="Selkies-desktop"><maximized>no</maximized></application>' "$rc"
+        sed -i '/<application class="[*]"><maximized>yes<\/maximized><\/application>/i\  <!-- Pelorus fixed-size windows -->\n  <application class="wechat"><maximized>no</maximized></application>\n  <application class="Selkies-desktop"><maximized>no</maximized></application>' "$rc"
     fi
 
-    # Only migrate profiles carrying the project's old WeChat/QQ defaults.
+    # Only migrate profiles carrying the project's managed WeChat defaults.
     defaults=/etc/xdg/openbox/rc.xml
-    if [[ -r $defaults ]] && grep -zEq "$wechat_default[[:space:]]*</application>[[:space:]]*$qq_default" "$rc" &&
+    if [[ -r $defaults ]] && grep -Fq '<!-- Pelorus fixed-size windows -->' "$rc" &&
         search_rule=$(grep -o '<application class="wechat" type="utility"[^>]*>.*</application>' "$defaults") &&
         ! grep -Fq "$search_rule" "$rc"; then
         # Keep earlier user rules first. The general WeChat rule may be in
