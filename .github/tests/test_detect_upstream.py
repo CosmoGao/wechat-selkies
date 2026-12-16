@@ -12,9 +12,10 @@ import unittest
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SCRIPT = REPOSITORY / ".github/scripts/detect-upstream.sh"
-QQ_CONFIG = "https://cdn-go.cn/qq-web/im.qq.com_new/latest/rainbow/linuxConfig.js"
-QQ_BACKUP = "https://qqdl.gtimg.cn/qqfile/QQNT/9.9.33/release/c97651b2/QQ_3.2.32_260730_{}_01.deb"
-QQ_MIRROR = "https://github.com/Rodert/qq-versions/releases/download/qq-packages-20260730-8b1562d3/QQ_3.2.32_260730_{}_01.deb"
+DEFAULT_WECHAT_URLS = {
+    "amd64": "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb",
+    "arm64": "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_arm64.deb",
+}
 ARCHES = ("amd64", "arm64")
 
 
@@ -24,18 +25,27 @@ class DetectUpstreamTests(unittest.TestCase):
         cls.packages_dir = tempfile.TemporaryDirectory(prefix="wechat-ci-packages-")
         cls.addClassCleanup(cls.packages_dir.cleanup)
         cls.packages = {}
-        for name, version in (("wechat", "4.1.13.23"), ("qq", "3.2.32-51802"), ("qq", "3.2.34-60000")):
+        package_specs = (
+            ("4.1.13.23", "base"),
+            ("4.1.13.23", "rebuilt"),
+            ("4.1.13.29", "latest"),
+        )
+        for version, variant in package_specs:
             for arch in ARCHES:
-                root = Path(cls.packages_dir.name) / f"{name}-{version}-{arch}"
-                (root / "DEBIAN").mkdir(parents=True)
-                (root / "DEBIAN/control").write_text(
-                    f"Package: {name}\nVersion: {version}\nArchitecture: {arch}\n"
+                root = Path(cls.packages_dir.name) / f"wechat-{version}-{variant}-{arch}"
+                debian_dir = root / "DEBIAN"
+                debian_dir.mkdir(parents=True)
+                debian_dir.chmod(0o755)
+                control = debian_dir / "control"
+                control.write_text(
+                    f"Package: wechat\nVersion: {version}\nArchitecture: {arch}\n"
                     "Maintainer: CI Tests <ci@example.invalid>\nDescription: Test package\n"
                 )
-                (root / "payload").write_text(f"{name} {version} {arch}\n")
+                control.chmod(0o644)
+                (root / "payload").write_text(f"wechat {version} {variant} {arch}\n")
                 package = root.parent / (root.name + ".deb")
                 subprocess.run(["dpkg-deb", "--build", str(root), str(package)], check=True, capture_output=True)
-                cls.packages[name, version, arch] = package
+                cls.packages[version, variant, arch] = package
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="wechat-ci-test-")
@@ -43,6 +53,7 @@ class DetectUpstreamTests(unittest.TestCase):
         self.directory = Path(directory.name)
         self.state_path = self.directory / "upstream.env"
         self.output_path = self.directory / "output"
+        self.summary_path = self.directory / "summary"
         self.rules_path = self.directory / "curl-rules.json"
         self.requests_path = self.directory / "requests.jsonl"
         self.bin_path = self.directory / "bin"
@@ -67,55 +78,44 @@ else:
         fake_curl.chmod(0o755)
         self.rules = {}
         self.state = {}
-        for name, version in (("wechat", "4.1.13.23"), ("qq", "3.2.32-51802")):
-            for arch in ARCHES:
-                url = f"https://packages.example.invalid/{name}-{arch}.deb"
-                self.track_package(name, arch, url, version)
-                self.rules[url] = {"path": str(self.packages[name, version, arch])}
-            self.state[f"{name.upper()}_LAST_CHECKED_AT"] = "2026-01-01T00:00:00Z"
         for arch in ARCHES:
-            self.rules[QQ_BACKUP.format(arch)] = {"path": str(self.packages["qq", "3.2.32-51802", arch])}
-        self.configure_latest("3.2.34-60000")
+            url = f"https://packages.example.invalid/wechat-{arch}.deb"
+            self.track_wechat(arch, url, "4.1.13.23", "base")
+            self.rules[url] = {"path": str(self.packages["4.1.13.23", "base", arch])}
+            self.rules[DEFAULT_WECHAT_URLS[arch]] = {"path": str(self.packages["4.1.13.23", "base", arch])}
+        self.state["WECHAT_LAST_CHECKED_AT"] = "2026-01-01T00:00:00Z"
         self.write_state()
 
-    def track_package(self, name, arch, url, version):
-        prefix = f"{name.upper()}_{arch.upper()}"
+    def track_wechat(self, arch, url, version, variant="base"):
+        prefix = f"WECHAT_{arch.upper()}"
         self.state[prefix + "_URL"] = url
         self.state[prefix + "_VERSION"] = version
-        self.state[prefix + "_SHA256"] = hashlib.sha256(self.packages[name, version, arch].read_bytes()).hexdigest()
+        self.state[prefix + "_SHA256"] = self.package_sha256(version, variant, arch)
 
-    def configure_latest(self, version, failure=None):
-        config = {}
-        self.latest_urls = {}
-        for arch, field in (("amd64", "x64DownloadUrl"), ("arm64", "armDownloadUrl")):
-            url = f"https://packages.example.invalid/latest-{arch}_01.deb"
-            self.latest_urls[arch] = url
-            config[field] = {"deb": url}
-            self.rules[url] = {"code": failure} if failure else {"path": str(self.packages["qq", version, arch])}
-        self.rules[QQ_CONFIG] = {"body": ";(function(){var params=" + json.dumps(config) + ";})()"}
+    def package_sha256(self, version, variant, arch):
+        return hashlib.sha256(self.packages[version, variant, arch].read_bytes()).hexdigest()
 
     def write_state(self):
         lines = ["# Upstream package state tracked by automation.", ""]
-        for name in ("WECHAT", "QQ"):
-            for field in ("URL", "VERSION", "SHA256"):
-                for arch in ("AMD64", "ARM64"):
-                    key = f"{name}_{arch}_{field}"
-                    lines.append(f'{key}="{self.state[key]}"')
-                lines.append("")
-            key = f"{name}_LAST_CHECKED_AT"
-            lines.extend([f'{key}="{self.state[key]}"', ""])
-        self.state_path.write_text("\n".join(lines))
+        for field in ("URL", "VERSION", "SHA256"):
+            for arch in ("AMD64", "ARM64"):
+                key = f"WECHAT_{arch}_{field}"
+                lines.append(f'{key}="{self.state[key]}"')
+            lines.append("")
+        lines.append(f'WECHAT_LAST_CHECKED_AT="{self.state["WECHAT_LAST_CHECKED_AT"]}"')
+        self.state_path.write_text("\n".join(lines) + "\n")
 
     def run_detection(self, overrides=None):
         self.rules_path.write_text(json.dumps(self.rules))
         self.output_path.write_text("")
+        self.summary_path.write_text("")
         self.requests_path.write_text("")
-        env = {key: value for key, value in os.environ.items() if not key.startswith(("WECHAT_", "QQ_", "GITHUB_"))}
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("WECHAT_", "GITHUB_"))}
         env.update({
             "PATH": str(self.bin_path) + os.pathsep + env["PATH"],
             "STATE_FILE": str(self.state_path),
             "GITHUB_OUTPUT": str(self.output_path),
-            "GITHUB_STEP_SUMMARY": str(self.directory / "summary"),
+            "GITHUB_STEP_SUMMARY": str(self.summary_path),
             "FAKE_CURL_RULES": str(self.rules_path),
             "FAKE_CURL_REQUESTS": str(self.requests_path),
         })
@@ -134,142 +134,150 @@ else:
 
     def assert_success(self, changed):
         self.assertEqual(self.result.returncode, 0, self.result.stdout + self.result.stderr)
-        self.assertIn(f"changed={str(changed).lower()}\n", self.output_path.read_text())
-
-    def assert_qq_package(self, arch, url, version):
+        output_text = self.output_path.read_text()
+        summary_text = self.summary_path.read_text()
+        state_text = self.state_path.read_text()
+        self.assertIn(f"changed={str(changed).lower()}\n", output_text)
+        self.assertIn(f"state_file={self.state_path}\n", output_text)
+        self.assertIn(f"- Changed: `{str(changed).lower()}`\n", summary_text)
+        # Ensure no stale non-WeChat keys appear in state, output, summary, or stdout.
+        for text in (state_text, output_text, summary_text, self.result.stdout):
+            self.assertNotIn("QQ_", text)
+            self.assertNotIn("qq_", text)
         state = self.read_state()
-        prefix = "QQ_" + arch.upper()
+        self.assertEqual(
+            set(state.keys()),
+            {
+                "WECHAT_AMD64_URL",
+                "WECHAT_ARM64_URL",
+                "WECHAT_AMD64_VERSION",
+                "WECHAT_ARM64_VERSION",
+                "WECHAT_AMD64_SHA256",
+                "WECHAT_ARM64_SHA256",
+                "WECHAT_LAST_CHECKED_AT",
+            },
+        )
+
+    def assert_wechat_package(self, arch, url, version, variant="base"):
+        state = self.read_state()
+        prefix = "WECHAT_" + arch.upper()
         self.assertEqual(state[prefix + "_URL"], url)
         self.assertEqual(state[prefix + "_VERSION"], version)
-        self.assertEqual(state[prefix + "_SHA256"], hashlib.sha256(self.packages["qq", version, arch].read_bytes()).hexdigest())
+        self.assertEqual(state[prefix + "_SHA256"], self.package_sha256(version, variant, arch))
 
-    def test_blocked_latest_preserves_known_good_state(self):
-        self.configure_latest("3.2.34-60000", failure=22)
+    def test_no_change_preserves_state_file_and_mtime(self):
         before = self.state_path.read_bytes()
         before_mtime = self.state_path.stat().st_mtime_ns
         self.run_detection()
         self.assert_success(changed=False)
         self.assertEqual(self.state_path.read_bytes(), before)
         self.assertEqual(self.state_path.stat().st_mtime_ns, before_mtime)
-        self.assertIn("Using fallback package", self.result.stderr)
         for arch in ARCHES:
-            self.assertNotIn(QQ_BACKUP.format(arch), self.requests)
+            self.assertNotIn(DEFAULT_WECHAT_URLS[arch], self.requests)
 
-    def test_repairs_mismatched_urls_and_remains_stable(self):
-        self.configure_latest("3.2.34-60000", failure=22)
+    def test_detects_version_and_sha256_change(self):
         for arch in ARCHES:
-            self.state[f"QQ_{arch.upper()}_URL"] = self.latest_urls[arch]
-        self.write_state()
-        self.run_detection()
-        self.assert_success(changed=True)
-        for arch in ARCHES:
-            self.assert_qq_package(arch, QQ_BACKUP.format(arch), "3.2.32-51802")
-            self.assertEqual(self.requests.count(self.latest_urls[arch]), 1)
-        repaired = self.state_path.read_bytes()
-        self.run_detection()
-        self.assert_success(changed=False)
-        self.assertEqual(self.state_path.read_bytes(), repaired)
-
-    def test_uses_previous_package_before_older_backup(self):
-        self.configure_latest("3.2.34-60000", failure=28)
-        for arch in ARCHES:
-            url = self.state[f"QQ_{arch.upper()}_URL"]
-            self.track_package("qq", arch, url, "3.2.34-60000")
-            self.rules[url] = {"path": str(self.packages["qq", "3.2.34-60000", arch])}
-        self.write_state()
-        self.run_detection()
-        self.assert_success(changed=False)
-        for arch in ARCHES:
-            self.assert_qq_package(arch, self.state[f"QQ_{arch.upper()}_URL"], "3.2.34-60000")
-            self.assertNotIn(QQ_BACKUP.format(arch), self.requests)
-
-    def test_records_available_latest_package(self):
-        self.run_detection()
-        self.assert_success(changed=True)
-        for arch in ARCHES:
-            self.assert_qq_package(arch, self.latest_urls[arch], "3.2.34-60000")
-
-    def test_url_change_detected_when_package_is_identical(self):
-        self.configure_latest("3.2.32-51802")
-        self.run_detection()
-        self.assert_success(changed=True)
-        for arch in ARCHES:
-            self.assert_qq_package(arch, self.latest_urls[arch], "3.2.32-51802")
-
-    def test_failed_qq_arm64_check_preserves_qq_and_updates_wechat(self):
-        self.rules[self.latest_urls["arm64"]] = {"code": 22}
-        self.rules[self.state["QQ_ARM64_URL"]] = {"code": 22}
-        self.rules[QQ_BACKUP.format("arm64")] = {"code": 22}
-        for arch in ARCHES:
-            self.state[f"WECHAT_{arch.upper()}_VERSION"] = "4.1.13.22"
-        self.write_state()
+            tracked_url = self.state[f"WECHAT_{arch.upper()}_URL"]
+            self.rules[tracked_url] = {"path": str(self.packages["4.1.13.29", "latest", arch])}
         self.run_detection()
         self.assert_success(changed=True)
         state = self.read_state()
-        for key, value in self.state.items():
-            if key.startswith("QQ_"):
-                self.assertEqual(state[key], value)
+        self.assertNotEqual(state["WECHAT_LAST_CHECKED_AT"], "2026-01-01T00:00:00Z")
         for arch in ARCHES:
-            self.assertEqual(state[f"WECHAT_{arch.upper()}_VERSION"], "4.1.13.23")
-        self.assertIn("QQ check: Failed", (self.directory / "summary").read_text())
+            self.assert_wechat_package(arch, self.state[f"WECHAT_{arch.upper()}_URL"], "4.1.13.29", "latest")
+        output_text = self.output_path.read_text()
+        self.assertIn("wechat_amd64_version=4.1.13.29\n", output_text)
+        self.assertIn("wechat_arm64_version=4.1.13.29\n", output_text)
+        summary_text = self.summary_path.read_text()
+        self.assertIn("- WeChat amd64: `4.1.13.29`\n", summary_text)
+        self.assertIn("- WeChat arm64: `4.1.13.29`\n", summary_text)
 
-        self.rules[self.state["QQ_ARM64_URL"]] = {"path": str(self.packages["qq", "3.2.32-51802", "arm64"])}
+    def test_detects_sha256_change_with_same_version(self):
+        tracked_url = self.state["WECHAT_AMD64_URL"]
+        self.rules[tracked_url] = {"path": str(self.packages["4.1.13.23", "rebuilt", "amd64"])}
         self.run_detection()
-        self.assert_success(changed=False)
-        self.assertIn("QQ fallback would leave the architectures on different versions", self.result.stderr)
-        self.assertEqual(self.read_state(), state)
+        self.assert_success(changed=True)
+        self.assert_wechat_package("amd64", tracked_url, "4.1.13.23", "rebuilt")
+        self.assert_wechat_package("arm64", self.state["WECHAT_ARM64_URL"], "4.1.13.23", "base")
 
-    def test_qq_mirror_must_match_tracked_package(self):
-        self.configure_latest("3.2.34-60000", failure=22)
+    def test_detects_url_change_with_identical_package(self):
+        override_urls = {}
         for arch in ARCHES:
-            self.state[f"QQ_{arch.upper()}_URL"] = QQ_BACKUP.format(arch)
-            self.rules[QQ_BACKUP.format(arch)] = {"code": 22}
-            self.rules[QQ_MIRROR.format(arch)] = {"path": str(self.packages["qq", "3.2.32-51802", arch])}
-        self.write_state()
+            url = f"https://packages.example.invalid/mirror-wechat-{arch}.deb"
+            override_urls[f"WECHAT_{arch.upper()}_URL"] = url
+            self.rules[url] = {"path": str(self.packages["4.1.13.23", "base", arch])}
+        self.run_detection(override_urls)
+        self.assert_success(changed=True)
+        for arch in ARCHES:
+            self.assert_wechat_package(arch, override_urls[f"WECHAT_{arch.upper()}_URL"], "4.1.13.23", "base")
+            self.assertNotIn(self.state[f"WECHAT_{arch.upper()}_URL"], self.requests)
+
+    def test_explicit_override_failure_falls_back_to_previous_before_default(self):
+        override_urls = {}
+        for arch in ARCHES:
+            url = f"https://packages.example.invalid/broken-override-{arch}.deb"
+            override_urls[f"WECHAT_{arch.upper()}_URL"] = url
+            self.rules[url] = {"code": 22}
         before = self.state_path.read_bytes()
-        self.run_detection()
+        before_mtime = self.state_path.stat().st_mtime_ns
+        self.run_detection(override_urls)
         self.assert_success(changed=False)
-        self.assertIn("Using the verified QQ ARM64 mirror package", self.result.stderr)
         self.assertEqual(self.state_path.read_bytes(), before)
+        self.assertEqual(self.state_path.stat().st_mtime_ns, before_mtime)
+        self.assertIn("Using fallback package", self.result.stderr)
+        for arch in ARCHES:
+            self.assertNotIn(DEFAULT_WECHAT_URLS[arch], self.requests)
 
-        self.rules[QQ_MIRROR.format("arm64")] = {"path": str(self.packages["qq", "3.2.34-60000", "arm64"])}
+    def test_invalid_deb_and_previous_failure_fall_back_to_default(self):
+        invalid = self.directory / "invalid.deb"
+        invalid.write_text("<html>download unavailable</html>")
+        override_urls = {}
+        for arch in ARCHES:
+            override_url = f"https://packages.example.invalid/invalid-{arch}.deb"
+            override_urls[f"WECHAT_{arch.upper()}_URL"] = override_url
+            self.rules[override_url] = {"path": str(invalid)}
+            self.rules[self.state[f"WECHAT_{arch.upper()}_URL"]] = {"code": 22}
+            self.rules[DEFAULT_WECHAT_URLS[arch]] = {"path": str(self.packages["4.1.13.29", "latest", arch])}
+        self.run_detection(override_urls)
+        self.assert_success(changed=True)
+        self.assertIn("Invalid Debian package", self.result.stderr)
+        self.assertIn("Using fallback package", self.result.stderr)
+        for arch in ARCHES:
+            self.assert_wechat_package(arch, DEFAULT_WECHAT_URLS[arch], "4.1.13.29", "latest")
+
+    def test_all_urls_failing_exits_nonzero_and_preserves_existing_state(self):
+        self.rules[self.state["WECHAT_ARM64_URL"]] = {"code": 22}
+        self.rules[DEFAULT_WECHAT_URLS["arm64"]] = {"code": 22}
+        # Even if AMD64 has a newer package available, ARM64 failure must not write partial state.
+        self.rules[self.state["WECHAT_AMD64_URL"]] = {"path": str(self.packages["4.1.13.29", "latest", "amd64"])}
+        before = self.state_path.read_bytes()
+        before_mtime = self.state_path.stat().st_mtime_ns
         self.run_detection()
-        self.assert_success(changed=False)
-        self.assertIn("mirror package failed SHA-256 verification", self.result.stderr)
+        self.assertNotEqual(self.result.returncode, 0)
         self.assertEqual(self.state_path.read_bytes(), before)
+        self.assertEqual(self.state_path.stat().st_mtime_ns, before_mtime)
+        self.assertEqual(self.output_path.read_text(), "")
+        self.assertEqual(self.summary_path.read_text(), "")
+        self.assertIn("Failed to download a valid package from all configured URLs", self.result.stderr)
 
-    def test_qq_failure_without_complete_tracked_state_fails(self):
+    def test_missing_state_file_bootstrap_and_failure_leaves_no_partial_state(self):
         self.state_path.unlink()
-        self.configure_latest("3.2.34-60000", failure=22)
-        self.rules[QQ_BACKUP.format("amd64")] = {"code": 22}
-        wechat_urls = {key: value for key, value in self.state.items() if key.startswith("WECHAT_") and key.endswith("_URL")}
-        self.run_detection(wechat_urls)
+        self.rules[DEFAULT_WECHAT_URLS["amd64"]] = {"path": str(self.packages["4.1.13.29", "latest", "amd64"])}
+        self.rules[DEFAULT_WECHAT_URLS["arm64"]] = {"code": 22}
+        self.run_detection()
         self.assertNotEqual(self.result.returncode, 0)
         self.assertFalse(self.state_path.exists())
         self.assertEqual(self.output_path.read_text(), "")
-        self.assertIn("no complete QQ package state is available", self.result.stderr)
+        self.assertEqual(self.summary_path.read_text(), "")
+        self.assertEqual(list(self.directory.glob(".upstream.env.*")), [])
 
-    def test_invalid_package_falls_back_to_valid_package(self):
-        invalid = self.directory / "invalid.deb"
-        invalid.write_text("<html>download unavailable</html>")
-        for arch in ARCHES:
-            self.rules[self.latest_urls[arch]] = {"path": str(invalid)}
+        self.rules[DEFAULT_WECHAT_URLS["arm64"]] = {"path": str(self.packages["4.1.13.29", "latest", "arm64"])}
         self.run_detection()
-        self.assert_success(changed=False)
-        self.assertIn("Invalid Debian package", self.result.stderr)
-
-    def test_explicit_urls_skip_discovery(self):
-        self.run_detection({"QQ_AMD64_URL": self.latest_urls["amd64"], "QQ_ARM64_URL": self.latest_urls["arm64"]})
         self.assert_success(changed=True)
-        self.assertNotIn(QQ_CONFIG, self.requests)
-
-    def test_config_failure_uses_tracked_urls(self):
-        self.rules[QQ_CONFIG] = {"code": 28}
-        before = self.state_path.read_bytes()
-        self.run_detection()
-        self.assert_success(changed=False)
-        self.assertEqual(self.state_path.read_bytes(), before)
-        self.assertIn("Failed to fetch the official QQ configuration", self.result.stderr)
+        for arch in ARCHES:
+            self.assert_wechat_package(arch, DEFAULT_WECHAT_URLS[arch], "4.1.13.29", "latest")
+            self.assertEqual(self.requests.count(DEFAULT_WECHAT_URLS[arch]), 1)
+        self.assertTrue(self.read_state()["WECHAT_LAST_CHECKED_AT"])
 
 
 if __name__ == "__main__":

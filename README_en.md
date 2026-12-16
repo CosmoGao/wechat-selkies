@@ -12,11 +12,11 @@
 
 English | [中文](README.md)
 
-Docker-based WeChat/QQ Linux client with browser access support using Selkies WebRTC technology. AI agents can now operate WeChat through the API, with an optional [WeChat agent skill](#control-wechat-through-the-api-with-an-ai-agent).
+Docker-based WeChat Linux client (single standard image with built-in PCManFM file manager) with browser access support using Selkies WebRTC technology. AI agents can now operate WeChat through the API, with an optional [WeChat agent skill](#control-wechat-through-the-api-with-an-ai-agent).
 
 ## Project Overview
 
-This project packages the official WeChat/QQ Linux client in a Docker container, enabling direct WeChat/QQ usage in browsers through Selkies technology without local installation. Suitable for server deployment, remote work, and other scenarios.
+This project packages the official WeChat Linux client and the PCManFM file manager in a single standard Docker image, enabling direct WeChat usage in browsers through Selkies technology without local installation. Suitable for server deployment, remote work, and other scenarios.
 
 ## Upgrade Notes
 
@@ -33,13 +33,12 @@ Before upgrading an older deployment to the new `latest`, back up `/config` and 
 - 📁 **File transfer**: Upload and download files in the browser sidebar’s Files panel. The default directory inside the container is `/config/Desktop`.
 - 🖥️ **AMD64 and ARM64 Architecture Support**: Compatible with mainstream CPU architectures
 - 🔧 **Hardware Acceleration**: Optional GPU hardware acceleration support
-- 🤖 **Auto Start**: Configurable auto-start for WeChat and QQ clients (optional)
+- 🤖 **Auto Start**: Configurable auto-start for the WeChat client (optional)
 - 📋 **Desktop Shortcut Integration**: Automatically adds `.desktop` shortcuts from `~/Desktop/` to the right-click menu. Select **Reload Menu** to refresh it manually.
 - 📂 **File Manager**: Built-in PCManFM lightweight file manager, accessible from the right-click menu for easy file management inside the container
 
 ## Screenshots
 ![WeChat Screenshot](./docs/images/wechat-selkies-1.jpg)
-![QQ Screenshot](./docs/images/wechat-selkies-2.jpg)
 
 ## Quick Start
 
@@ -62,12 +61,6 @@ Docker Hub image:
 ```bash
 docker run -it --env-file .env -p 3001:3001 -v ./config:/config nickrunning/wechat-selkies:latest
 ```
-
-> **Minimal image**: If you only need WeChat (without QQ and file manager), use the `minimal` tag for a smaller image:
-> ```bash
-> docker run -it --env-file .env -p 3001:3001 -v ./config:/config ghcr.io/nickrunning/wechat-selkies:minimal
-> ```
-> Versioned minimal tags are also available, e.g. `:1.2.3-minimal`, `:1.2-minimal`, for pinning to a specific release.
 
 2. **Access WeChat**
    
@@ -134,13 +127,6 @@ Use this example for a new deployment. For an upgrade, keep your existing Compos
 
    Open in browser: `https://localhost:3001` or `https://<server-ip>:3001`
 
-> **Build minimal version**: When building from source, use build-arg to create a WeChat-only image:
-> ```bash
-> docker build --build-arg INSTALL_QQ=false --build-arg INSTALL_PCMANFM=false -t wechat-selkies:minimal .
-> ```
-
-When building from source, set `INSTALL_QQ=false` in `.env` to omit QQ.
-
 ### Upgrade or roll back from an older image
 
 The `latest` tag follows stable releases. The `edge` tag follows builds from `master`.
@@ -204,7 +190,6 @@ To use additional `.env` variables with the quick-start example, add their entri
 | `CUSTOM_USER` | `abc` | Web UI username |
 | `PASSWORD` | - | Desktop and API password |
 | `AUTO_START_WECHAT` | `true` | Whether to automatically start the WeChat client |
-| `AUTO_START_QQ` | `false` | Whether to automatically start the QQ client |
 | `ENABLE_WECHAT_NIGHTLY_RESTART` | `false` | Whether to enable nightly auto-stop and auto-restart for WeChat |
 | `WECHAT_NIGHTLY_STOP_TIME` | `23:30` | Daily scheduled stop time for WeChat (HH:MM format) |
 | `WECHAT_NIGHTLY_START_TIME` | `01:30` | Daily scheduled restart time for WeChat (HH:MM format) |
@@ -255,9 +240,9 @@ wechat-selkies/
 
 If you use a custom `/config/.config/openbox/rc.xml`, copy the `<application>` rule from the [image configuration](root/etc/xdg/openbox/rc.xml) into the first `<applications>` section, before general WeChat or wildcard rules, then restart the container.
 
-### Updating WeChat/QQ Version
+### Updating WeChat Version
 
-When WeChat or QQ displays a "version outdated" message, pull an updated image from your chosen release channel and recreate the container. Your chat history and configurations will be preserved:
+When WeChat displays a "version outdated" message, pull an updated image from your chosen release channel and recreate the container. Your chat history and configurations will be preserved:
 
 ```bash
 # Using pre-built images
@@ -267,20 +252,20 @@ docker compose pull && docker compose up -d
 git pull && docker compose up -d --build
 ```
 
-> **Note:** WeChat uses its official update URLs. QQ detection tries the latest official packages first, then the previously successful URLs and backup packages. It can use a mirror copy of the pinned backup after verifying its SHA256 hash. If the QQ check fails, it keeps the tracked QQ packages for both architectures and continues processing WeChat updates. CI builds verify packages against the URLs and SHA256 hashes in `versions/upstream.env`.
+> **Note:** WeChat uses its official update URLs and falls back to the previously successful URL and default official URL if a check fails. CI builds verify packages against the URLs and SHA256 hashes in `versions/upstream.env`.
 
 For maintainers, the current automation flow is:
 
-1. `Detect Upstream Package Updates` checks the official WeChat and QQ packages every 6 hours and can also be triggered manually
+1. `Detect Upstream Package Updates` checks the official WeChat packages every 6 hours and can also be triggered manually
 2. If a successful download URL, version, or package hash changes, the workflow updates `versions/upstream.env`
 3. After committing the changes to `master`, detection explicitly triggers `Build and Publish Docker Image` with `workflow_dispatch` (`GITHUB_TOKEN` pushes do not trigger other push workflows)
 4. Builds receive package SHA256 hashes to refresh download caches when packages change and verify files before installation. Image publishing runs serially to reduce rate limits caused by concurrent pushes
 
 The version state file is stored at `versions/upstream.env` and currently records:
 
-- Successful WeChat and QQ amd64/arm64 download URLs
-- Parsed WeChat and QQ amd64/arm64 package versions
-- WeChat and QQ amd64/arm64 package SHA256 hashes
+- Successful WeChat amd64/arm64 download URLs
+- Parsed WeChat amd64/arm64 package versions
+- WeChat amd64/arm64 package SHA256 hashes
 - The last detection time that actually changed the tracked state
 
 ### Common Issues
