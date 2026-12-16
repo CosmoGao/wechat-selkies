@@ -5,7 +5,14 @@ description: 通过 WeChat Selkies 的桌面 HTTP API 操作已登录的微信 L
 
 # 通过 API 操作微信
 
-使用用户指定的 HTTPS 桌面地址和 Web 登录凭据（HTTP Basic 认证，默认用户名 `abc`）。从 Agent 已配置的凭据中取密码，避免写入对话、URL 或日志。下文路径都相对于桌面地址下的 `/api/pelorus/`。
+使用用户指定的 HTTPS 桌面地址与鉴权凭据调用 Pelorus HTTP API。下文路径都相对于桌面地址下的 `/api/pelorus/`。
+
+## 鉴权方式
+
+根据目标实例的部署模式选择以下任一非交互鉴权方式（始终从 Agent 已配置的凭据或环境变量中读取令牌/密码，避免写入对话、URL 或日志）：
+
+- **飞书 OAuth 2.0 鉴权模式（推荐 Bearer Token）**：在每个请求头中携带 `Authorization: Bearer <PELORUS_API_TOKEN>`。该 Token 作用域严格限定于 `/api/pelorus/*`（无法访问 `/api/status` 或其他 Web 端点）。若实例同时配置了 Web 密码（`PASSWORD` 或密码文件），也兼容下方的 HTTP Basic 认证。
+- **默认 Basic Auth 模式（兼容既有部署）**：使用 Web 登录凭据进行 HTTP Basic 认证（默认用户名 `abc`）。
 
 ## 找到窗口与控件
 
